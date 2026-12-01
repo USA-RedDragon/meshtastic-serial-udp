@@ -74,10 +74,10 @@ impl RecentPackets {
         if !self.set.insert((from, id)) {
             return false;
         }
-        if self.order.len() >= self.capacity {
-            if let Some(old) = self.order.pop_front() {
-                self.set.remove(&old);
-            }
+        if self.order.len() >= self.capacity
+            && let Some(old) = self.order.pop_front()
+        {
+            self.set.remove(&old);
         }
         self.order.push_back((from, id));
         true
@@ -214,8 +214,7 @@ impl Bridge {
         // Main dispatch loop — owns serial write handle + UDP send socket
         let end = loop {
             let Ok(event) = rx.recv() else {
-                break Some(SessionEnd::SerialLost(io::Error::new(
-                    io::ErrorKind::Other,
+                break Some(SessionEnd::SerialLost(io::Error::other(
                     "all reader threads exited",
                 )));
             };
