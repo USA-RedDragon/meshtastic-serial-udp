@@ -10,6 +10,7 @@ use prost::Message;
 
 use crate::crypto::{self, ChannelKey};
 use crate::meshtastic_proto::mesh_packet::{PayloadVariant, TransportMechanism};
+use crate::serial::FrameWriteError;
 use crate::serial_framing::FrameReader;
 use crate::udp;
 
@@ -222,7 +223,11 @@ impl Bridge {
                         break None;
                     }
                 }
-                BridgeEvent::UdpPacket(data) => self.handle_udp_packet(&data),
+                BridgeEvent::UdpPacket(data) => {
+                    if let Some(e) = self.handle_udp_packet(&data) {
+                        break Some(SessionEnd::SerialLost(e));
+                    }
+                }
                 BridgeEvent::SerialError(e) => {
                     log::error!("serial error: {e}");
                     break Some(SessionEnd::SerialLost(e));
@@ -247,9 +252,15 @@ impl Bridge {
                     };
                     let payload = hb.encode_to_vec();
                     let frame = crate::serial_framing::frame_payload(&payload);
-                    match self.serial.write_all(&frame) {
+                    match crate::serial::write_frame(&mut *self.serial, &frame) {
                         Ok(()) => log::debug!("sent serial heartbeat (nonce={heartbeat_nonce})"),
-                        Err(e) => log::error!("failed to send heartbeat: {e}"),
+                        Err(FrameWriteError::Dropped(e)) => {
+                            log::error!("failed to send heartbeat: {e}");
+                        }
+                        Err(FrameWriteError::Truncated(e)) => {
+                            log::error!("heartbeat frame truncated: {e}");
+                            break Some(SessionEnd::SerialLost(e));
+                        }
                     }
                 }
             }
@@ -308,24 +319,23 @@ impl Bridge {
         false
     }
 
-    fn handle_udp_packet(&mut self, data: &[u8]) {
-        let Some(mut packet) = udp::decode_packet(data) else {
-            return;
-        };
+    /// Returns an error when the serial stream was left out of sync and the session must end.
+    fn handle_udp_packet(&mut self, data: &[u8]) -> Option<io::Error> {
+        let mut packet = udp::decode_packet(data)?;
 
         if !matches!(packet.payload_variant, Some(PayloadVariant::Encrypted(_))) {
             log::debug!("dropping non-encrypted UDP packet (id={:#010x})", packet.id);
-            return;
+            return None;
         }
         if packet.from == 0 || packet.from == self.config.my_node_num {
             log::debug!("dropping UDP packet claiming to be from us (id={:#010x})", packet.id);
-            return;
+            return None;
         }
 
         // Duplicate suppression: skip packets we recently forwarded (from serial or UDP)
         if !self.recent.insert(packet.from, packet.id) {
             log::debug!("skipping recently-seen packet echo (id={:#010x})", packet.id);
-            return;
+            return None;
         }
 
         let result = match self.config.ingress {
@@ -336,7 +346,7 @@ impl Bridge {
                         packet.channel,
                         packet.id
                     );
-                    return;
+                    return None;
                 };
                 let envelope = crate::meshtastic_proto::ServiceEnvelope {
                     packet: Some(packet),
@@ -352,7 +362,7 @@ impl Bridge {
                         "could not decrypt UDP packet with channel hash {}, dropping",
                         packet.channel
                     );
-                    return;
+                    return None;
                 }
                 // Stamp origin so firmware and downstream bridges know this came from UDP
                 packet.transport_mechanism = TransportMechanism::TransportMulticastUdp as i32;
@@ -361,8 +371,15 @@ impl Bridge {
         };
         match result {
             Ok(()) => log::debug!("UDP->serial: forwarded packet"),
-            Err(e) => log::error!("failed to write to serial: {e}"),
+            Err(FrameWriteError::Dropped(e)) => {
+                log::error!("dropped UDP packet, serial write failed: {e}");
+            }
+            Err(FrameWriteError::Truncated(e)) => {
+                log::error!("serial write left a truncated frame: {e}");
+                return Some(e);
+            }
         }
+        None
     }
 
     fn downlink_channel_id(&self, packet: &crate::meshtastic_proto::MeshPacket) -> Option<String> {
@@ -680,6 +697,42 @@ mod tests {
         assert_eq!(envelope.channel_id, "LongFast");
         assert_eq!(envelope.gateway_id, MQTT_PROXY_GATEWAY_ID);
         assert_eq!(envelope.packet.unwrap(), packet);
+    }
+
+    #[test]
+    fn test_udp_packet_slow_radio_still_gets_whole_frame() {
+        use crate::test_util::WriteStep::{Accept, TimeOut};
+        let (mut bridge, mock, _receiver) = test_bridge(Ingress::MqttProxy);
+        mock.script_writes([Accept(4), TimeOut, Accept(10), TimeOut]);
+
+        let packet = make_udp_packet(0xFACE, "hello");
+        assert!(bridge.handle_udp_packet(&packet.encode_to_vec()).is_none());
+
+        assert_eq!(written_to_radio(&mock).len(), 1);
+    }
+
+    #[test]
+    fn test_udp_packet_dropped_when_radio_never_accepts_a_byte() {
+        let (mut bridge, mock, _receiver) = test_bridge(Ingress::MqttProxy);
+        mock.stall_writes();
+
+        let packet = make_udp_packet(0xFACE, "hello");
+        assert!(bridge.handle_udp_packet(&packet.encode_to_vec()).is_none());
+
+        assert!(mock.take_written().is_empty());
+    }
+
+    #[test]
+    fn test_udp_packet_stall_mid_frame_ends_session() {
+        use crate::test_util::WriteStep::Accept;
+        let (mut bridge, mock, _receiver) = test_bridge(Ingress::MqttProxy);
+        mock.script_writes([Accept(6)]);
+        mock.stall_writes();
+
+        let packet = make_udp_packet(0xFACE, "hello");
+        let err = bridge.handle_udp_packet(&packet.encode_to_vec());
+
+        assert_eq!(err.map(|e| e.kind()), Some(io::ErrorKind::TimedOut));
     }
 
     #[test]
