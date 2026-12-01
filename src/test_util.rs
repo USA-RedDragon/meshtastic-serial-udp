@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -15,6 +16,15 @@ pub struct MockSerialPort {
     write_buf: Arc<Mutex<Vec<u8>>>,
     timeout: Duration,
     responder: Option<Responder>,
+    write_script: Arc<Mutex<VecDeque<WriteStep>>>,
+    stalled: Arc<AtomicBool>,
+}
+
+/// One scripted outcome for the next call to `write`.
+pub enum WriteStep {
+    /// Accept at most this many bytes.
+    Accept(usize),
+    TimeOut,
 }
 
 impl MockSerialPort {
@@ -24,7 +34,19 @@ impl MockSerialPort {
             write_buf: Arc::new(Mutex::new(Vec::new())),
             timeout: Duration::from_millis(100),
             responder: None,
+            write_script: Arc::new(Mutex::new(VecDeque::new())),
+            stalled: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Queue outcomes for upcoming writes; once drained, writes succeed in full.
+    pub fn script_writes(&self, steps: impl IntoIterator<Item = WriteStep>) {
+        self.write_script.lock().unwrap().extend(steps);
+    }
+
+    /// Make every write time out once the script is drained.
+    pub fn stall_writes(&self) {
+        self.stalled.store(true, Ordering::Relaxed);
     }
 
     /// A mock whose read buffer receives `respond(bytes)` after every write,
@@ -65,6 +87,23 @@ impl io::Read for MockSerialPort {
 
 impl io::Write for MockSerialPort {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let step = self.write_script.lock().unwrap().pop_front();
+        let buf = match step {
+            Some(WriteStep::Accept(n)) => &buf[..n.min(buf.len())],
+            Some(WriteStep::TimeOut) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "mock: write timed out",
+                ));
+            }
+            None if self.stalled.load(Ordering::Relaxed) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "mock: write timed out",
+                ));
+            }
+            None => buf,
+        };
         let mut wb = self.write_buf.lock().unwrap();
         wb.extend_from_slice(buf);
         if let Some(respond) = &self.responder {
@@ -175,6 +214,8 @@ impl SerialPort for MockSerialPort {
             write_buf: Arc::clone(&self.write_buf),
             timeout: self.timeout,
             responder: self.responder.clone(),
+            write_script: Arc::clone(&self.write_script),
+            stalled: Arc::clone(&self.stalled),
         }))
     }
 

@@ -7,6 +7,71 @@ use crate::meshtastic_proto;
 use crate::serial_framing::{self, FrameReader};
 
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const FRAME_WRITE_DEADLINE: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(100)
+} else {
+    std::time::Duration::from_secs(5)
+};
+
+#[derive(Debug)]
+pub enum FrameWriteError {
+    /// No byte of the frame reached the port; the stream is intact.
+    Dropped(io::Error),
+    /// The frame was cut short; the stream is out of sync with the radio.
+    Truncated(io::Error),
+}
+
+impl std::fmt::Display for FrameWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Dropped(e) => write!(f, "frame dropped: {e}"),
+            Self::Truncated(e) => write!(f, "frame truncated: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for FrameWriteError {}
+
+impl From<FrameWriteError> for io::Error {
+    fn from(e: FrameWriteError) -> Self {
+        match e {
+            FrameWriteError::Dropped(e) | FrameWriteError::Truncated(e) => e,
+        }
+    }
+}
+
+/// Write a whole frame, riding out write timeouts until the write deadline has passed.
+/// Gives up without writing anything only if the first byte cannot be written.
+pub fn write_frame(
+    serial: &mut dyn serialport::SerialPort,
+    frame: &[u8],
+) -> Result<(), FrameWriteError> {
+    let give_up = std::time::Instant::now() + FRAME_WRITE_DEADLINE;
+    let mut written = 0;
+    while written < frame.len() {
+        let err = match serial.write(&frame[written..]) {
+            Ok(0) => io::Error::new(io::ErrorKind::WriteZero, "serial port accepted no bytes"),
+            Ok(n) => {
+                written += n;
+                continue;
+            }
+            Err(e) => e,
+        };
+        let transient = matches!(
+            err.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+        );
+        if transient && std::time::Instant::now() < give_up {
+            continue;
+        }
+        return Err(if written == 0 {
+            FrameWriteError::Dropped(err)
+        } else {
+            FrameWriteError::Truncated(err)
+        });
+    }
+    Ok(())
+}
 
 pub enum RadioFrame {
     Packet(meshtastic_proto::MeshPacket),
@@ -36,13 +101,13 @@ pub fn decode_frame(payload: &[u8]) -> RadioFrame {
 pub fn write_packet(
     serial: &mut dyn serialport::SerialPort,
     packet: meshtastic_proto::MeshPacket,
-) -> io::Result<()> {
+) -> Result<(), FrameWriteError> {
     let to_radio = meshtastic_proto::ToRadio {
         payload_variant: Some(meshtastic_proto::to_radio::PayloadVariant::Packet(packet)),
     };
     let payload = to_radio.encode_to_vec();
     let frame = serial_framing::frame_payload(&payload);
-    serial.write_all(&frame)
+    write_frame(serial, &frame)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -133,7 +198,7 @@ fn run_handshake(
     };
     let request = to_radio.encode_to_vec();
     let frame = serial_framing::frame_payload(&request);
-    serial.write_all(&frame)?;
+    write_frame(serial, &frame)?;
 
     let start = std::time::Instant::now();
     let deadline = start + timeout;
@@ -164,7 +229,7 @@ fn run_handshake(
             }
             if next_resend.is_some_and(|t| now >= t) {
                 log::debug!("no reply yet, resending want_config_id={config_id}");
-                serial.write_all(&frame)?;
+                write_frame(serial, &frame)?;
                 next_resend = Some(now + p.resend);
             }
         }
@@ -249,7 +314,7 @@ fn run_handshake(
                                             ..Default::default()
                                         };
                                         my_node_num = None;
-                                        serial.write_all(&frame)?;
+                                        write_frame(serial, &frame)?;
                                     }
                                     meshtastic_proto::from_radio::PayloadVariant::Channel(ch) => {
                                         // Role 0 = DISABLED, 1 = PRIMARY, 2 = SECONDARY
@@ -364,13 +429,13 @@ fn send_admin(
         ..Default::default()
     };
 
-    write_packet(serial, packet)
+    Ok(write_packet(serial, packet)?)
 }
 
 pub fn write_mqtt_proxy(
     serial: &mut dyn serialport::SerialPort,
     envelope: meshtastic_proto::ServiceEnvelope,
-) -> io::Result<()> {
+) -> Result<(), FrameWriteError> {
     let topic = format!("msh/2/e/{}/{}", envelope.channel_id, envelope.gateway_id);
     let to_radio = meshtastic_proto::ToRadio {
         payload_variant: Some(
@@ -388,7 +453,7 @@ pub fn write_mqtt_proxy(
         ),
     };
     let frame = serial_framing::frame_payload(&to_radio.encode_to_vec());
-    serial.write_all(&frame)
+    write_frame(serial, &frame)
 }
 
 #[cfg(test)]
@@ -554,6 +619,50 @@ mod tests {
             }
             other => panic!("expected Packet variant, got {other:?}"),
         }
+    }
+
+    fn expected_frame(id: u32) -> Vec<u8> {
+        let to_radio = meshtastic_proto::ToRadio {
+            payload_variant: Some(meshtastic_proto::to_radio::PayloadVariant::Packet(
+                make_mesh_packet(id),
+            )),
+        };
+        serial_framing::frame_payload(&to_radio.encode_to_vec())
+    }
+
+    #[test]
+    fn test_write_frame_completes_after_partial_writes_and_timeouts() {
+        use crate::test_util::WriteStep::{Accept, TimeOut};
+        let mut mock = MockSerialPort::new();
+        mock.script_writes([Accept(3), TimeOut, TimeOut, Accept(2), TimeOut]);
+
+        write_packet(&mut mock, make_mesh_packet(7)).unwrap();
+
+        assert_eq!(mock.take_written(), expected_frame(7));
+    }
+
+    #[test]
+    fn test_write_frame_timeout_before_first_byte_drops_frame() {
+        let mut mock = MockSerialPort::new();
+        mock.stall_writes();
+
+        let err = write_frame(&mut mock, &expected_frame(8)).unwrap_err();
+
+        assert!(matches!(err, FrameWriteError::Dropped(_)));
+        assert!(mock.take_written().is_empty());
+    }
+
+    #[test]
+    fn test_write_frame_timeout_mid_frame_is_truncated() {
+        use crate::test_util::WriteStep::Accept;
+        let mut mock = MockSerialPort::new();
+        mock.script_writes([Accept(5)]);
+        mock.stall_writes();
+
+        let err = write_frame(&mut mock, &expected_frame(9)).unwrap_err();
+
+        assert!(matches!(err, FrameWriteError::Truncated(_)));
+        assert_eq!(mock.take_written().len(), 5);
     }
 
     // --- handshake tests ---
