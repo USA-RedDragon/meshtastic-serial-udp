@@ -43,6 +43,18 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
 
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libudev-dev
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
+
   coverage:
     runs-on: ubuntu-24.04
     permissions:
@@ -87,11 +99,11 @@ jobs:
 
   test-results:
     if: always()
-    needs: [ test, fmt, coverage ]
+    needs: [ test, fmt, clippy, coverage ]
     runs-on: ubuntu-24.04
     steps:
       - run: |
-          results=("${{ needs.test.result }}" "${{ needs.fmt.result }}" "${{ needs.coverage.result }}")
+          results=("${{ needs.test.result }}" "${{ needs.fmt.result }}" "${{ needs.clippy.result }}" "${{ needs.coverage.result }}")
           for result in "${results[@]}"; do
             if [[ "$result" != "success" && "$result" != "skipped" ]]; then
               echo "One or more jobs failed" >&2
