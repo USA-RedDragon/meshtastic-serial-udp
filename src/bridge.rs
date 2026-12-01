@@ -167,7 +167,10 @@ impl Bridge {
                         match udp_reader.recv_from(&mut buf) {
                             Ok((n, addr)) => {
                                 log::trace!("UDP recv {n} bytes from {addr}");
-                                if tx_udp.send(BridgeEvent::UdpPacket(buf[..n].to_vec())).is_err() {
+                                if tx_udp
+                                    .send(BridgeEvent::UdpPacket(buf[..n].to_vec()))
+                                    .is_err()
+                                {
                                     return;
                                 }
                             }
@@ -328,13 +331,19 @@ impl Bridge {
             return None;
         }
         if packet.from == 0 || packet.from == self.config.my_node_num {
-            log::debug!("dropping UDP packet claiming to be from us (id={:#010x})", packet.id);
+            log::debug!(
+                "dropping UDP packet claiming to be from us (id={:#010x})",
+                packet.id
+            );
             return None;
         }
 
         // Duplicate suppression: skip packets we recently forwarded (from serial or UDP)
         if !self.recent.insert(packet.from, packet.id) {
-            log::debug!("skipping recently-seen packet echo (id={:#010x})", packet.id);
+            log::debug!(
+                "skipping recently-seen packet echo (id={:#010x})",
+                packet.id
+            );
             return None;
         }
 
@@ -442,8 +451,7 @@ impl Bridge {
                 continue;
             }
 
-            let plaintext =
-                crypto::decrypt_aes_ctr(&ck.key, packet.from, packet.id, &ciphertext);
+            let plaintext = crypto::decrypt_aes_ctr(&ck.key, packet.from, packet.id, &ciphertext);
 
             // Try to decode as a Data message to verify decryption succeeded
             if crate::meshtastic_proto::Data::decode(plaintext.as_slice()).is_ok() {
@@ -555,9 +563,11 @@ mod tests {
 
     fn assert_nothing_received(receiver: &UdpSocket) {
         let mut buf = [0u8; 600];
-        assert!(receiver.recv_from(&mut buf).is_err(), "should not have sent anything to UDP");
+        assert!(
+            receiver.recv_from(&mut buf).is_err(),
+            "should not have sent anything to UDP"
+        );
     }
-
 
     #[test]
     fn test_recent_packets_eviction() {
@@ -596,7 +606,9 @@ mod tests {
         assert!(!bridge.handle_serial_frame(&from_radio_packet(packet)));
 
         let mut buf = [0u8; 600];
-        let (n, _addr) = receiver.recv_from(&mut buf).expect("should receive UDP data");
+        let (n, _addr) = receiver
+            .recv_from(&mut buf)
+            .expect("should receive UDP data");
         let received = meshtastic_proto::MeshPacket::decode(&buf[..n]).unwrap();
         assert_eq!(received.id, 0xBEEF);
         assert_eq!(received.from, 0x1234);
@@ -605,7 +617,12 @@ mod tests {
             panic!("expected encrypted payload");
         };
         let pt = crypto::decrypt_aes_ctr(&longfast().key, 0x1234, 0xBEEF, &ct);
-        assert_eq!(meshtastic_proto::Data::decode(pt.as_slice()).unwrap().payload, b"hi");
+        assert_eq!(
+            meshtastic_proto::Data::decode(pt.as_slice())
+                .unwrap()
+                .payload,
+            b"hi"
+        );
     }
 
     #[test]
@@ -672,7 +689,6 @@ mod tests {
 
         assert_nothing_received(&receiver);
     }
-
 
     #[test]
     fn test_udp_packet_mqtt_proxy_keeps_sender() {
@@ -793,7 +809,10 @@ mod tests {
         assert!(!mock.take_written().is_empty());
 
         bridge.handle_udp_packet(&data);
-        assert!(mock.take_written().is_empty(), "duplicate should be suppressed");
+        assert!(
+            mock.take_written().is_empty(),
+            "duplicate should be suppressed"
+        );
     }
 
     #[test]
@@ -806,7 +825,10 @@ mod tests {
         mock.take_written();
 
         bridge.handle_udp_packet(&make_udp_packet(0, "x").encode_to_vec());
-        assert!(!mock.take_written().is_empty(), "evicted packet should be forwarded again");
+        assert!(
+            !mock.take_written().is_empty(),
+            "evicted packet should be forwarded again"
+        );
     }
 
     #[test]
@@ -816,7 +838,10 @@ mod tests {
         // Feed garbage — should not panic
         bridge.handle_udp_packet(&[0xFF, 0xFE, 0xFD]);
 
-        assert!(mock.take_written().is_empty(), "should not write malformed data to serial");
+        assert!(
+            mock.take_written().is_empty(),
+            "should not write malformed data to serial"
+        );
     }
 
     // --- Echo-loop prevention tests ---
@@ -829,9 +854,11 @@ mod tests {
 
         bridge.handle_udp_packet(&make_udp_packet(0xDEAD, "x").encode_to_vec());
 
-        assert!(mock.take_written().is_empty(), "UDP echo of serial packet should be rejected");
+        assert!(
+            mock.take_written().is_empty(),
+            "UDP echo of serial packet should be rejected"
+        );
     }
-
 
     #[test]
     fn test_udp_packet_phone_ingress_drops_undecryptable() {
@@ -855,7 +882,10 @@ mod tests {
         match &written[0].payload_variant {
             Some(meshtastic_proto::to_radio::PayloadVariant::Packet(p)) => {
                 assert_eq!(p.id, 0xBEAD);
-                assert_eq!(p.channel, 0, "channel hash should be mapped to the channel index");
+                assert_eq!(
+                    p.channel, 0,
+                    "channel hash should be mapped to the channel index"
+                );
                 assert_eq!(
                     p.transport_mechanism,
                     TransportMechanism::TransportMulticastUdp as i32,

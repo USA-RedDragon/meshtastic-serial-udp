@@ -259,7 +259,10 @@ mod tests {
 
         let mut reader = FrameReader::new();
         let frames = reader.feed_bytes(&framed);
-        assert!(frames.is_empty(), "FrameReader should reject >512 byte frames");
+        assert!(
+            frames.is_empty(),
+            "FrameReader should reject >512 byte frames"
+        );
 
         // Reader recovers for subsequent valid frames
         let data = b"ok";

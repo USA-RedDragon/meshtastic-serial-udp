@@ -108,7 +108,14 @@ fn main() {
             Some(port) => (port, None),
             None => open_serial(&cli),
         };
-        match run_session(&cli, port, info, &udp_socket, &mut ingress, &mut mqtt_setup_attempted) {
+        match run_session(
+            &cli,
+            port,
+            info,
+            &udp_socket,
+            &mut ingress,
+            &mut mqtt_setup_attempted,
+        ) {
             Ok(SessionEnd::RadioRebooted(port)) => serial = Some(port),
             Ok(SessionEnd::SerialLost(e)) => {
                 log::error!("serial connection lost: {e}; reconnecting");
@@ -152,7 +159,10 @@ fn open_serial(cli: &Cli) -> (Box<dyn serialport::SerialPort>, Option<serial::Ra
         {
             Ok(port) => return (port, None),
             Err(e) => {
-                log::error!("failed to open serial port {}: {e}; retrying in {delay:?}", cli.port);
+                log::error!(
+                    "failed to open serial port {}: {e}; retrying in {delay:?}",
+                    cli.port
+                );
                 std::thread::sleep(delay);
                 delay = (delay * 2).min(MAX_REOPEN_DELAY);
             }

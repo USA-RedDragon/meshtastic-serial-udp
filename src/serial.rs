@@ -83,7 +83,9 @@ pub fn decode_frame(payload: &[u8]) -> RadioFrame {
     match meshtastic_proto::FromRadio::decode(payload) {
         Ok(from_radio) => match from_radio.payload_variant {
             Some(meshtastic_proto::from_radio::PayloadVariant::Packet(p)) => RadioFrame::Packet(p),
-            Some(meshtastic_proto::from_radio::PayloadVariant::Rebooted(true)) => RadioFrame::Rebooted,
+            Some(meshtastic_proto::from_radio::PayloadVariant::Rebooted(true)) => {
+                RadioFrame::Rebooted
+            }
             Some(_) => {
                 log::debug!("ignoring non-packet FromRadio variant");
                 RadioFrame::Other
@@ -192,9 +194,9 @@ fn run_handshake(
     log::info!("starting handshake with want_config_id={config_id}");
 
     let to_radio = meshtastic_proto::ToRadio {
-        payload_variant: Some(
-            meshtastic_proto::to_radio::PayloadVariant::WantConfigId(config_id),
-        ),
+        payload_variant: Some(meshtastic_proto::to_radio::PayloadVariant::WantConfigId(
+            config_id,
+        )),
     };
     let request = to_radio.encode_to_vec();
     let frame = serial_framing::frame_payload(&request);
@@ -423,9 +425,7 @@ fn send_admin(
     let packet = meshtastic_proto::MeshPacket {
         to: my_node_num,
         channel: 0,
-        payload_variant: Some(
-            meshtastic_proto::mesh_packet::PayloadVariant::Decoded(data),
-        ),
+        payload_variant: Some(meshtastic_proto::mesh_packet::PayloadVariant::Decoded(data)),
         ..Default::default()
     };
 
@@ -480,7 +480,6 @@ mod tests {
         }
     }
 
-
     fn channel(index: i32, role: i32, name: &str, psk: &[u8]) -> meshtastic_proto::Channel {
         meshtastic_proto::Channel {
             index,
@@ -510,7 +509,6 @@ mod tests {
         assert_eq!(keys[1].index, 1);
     }
 
-
     #[test]
     fn test_wait_for_reboot() {
         let mock = MockSerialPort::new();
@@ -530,7 +528,6 @@ mod tests {
         assert!(!wait_for_reboot(&mut *port, std::time::Duration::from_millis(300)).unwrap());
     }
 
-
     #[test]
     fn test_decode_frame_rebooted() {
         let from_radio = meshtastic_proto::FromRadio {
@@ -548,9 +545,9 @@ mod tests {
         let packet = make_mesh_packet(42);
         let from_radio = meshtastic_proto::FromRadio {
             id: 0,
-            payload_variant: Some(
-                meshtastic_proto::from_radio::PayloadVariant::Packet(packet.clone()),
-            ),
+            payload_variant: Some(meshtastic_proto::from_radio::PayloadVariant::Packet(
+                packet.clone(),
+            )),
         };
         let bytes = from_radio.encode_to_vec();
         let result = decode_packet(&bytes);
@@ -701,14 +698,12 @@ mod tests {
         // Inject MyNodeInfo
         let my_info = meshtastic_proto::FromRadio {
             id: 0,
-            payload_variant: Some(
-                meshtastic_proto::from_radio::PayloadVariant::MyInfo(
-                    meshtastic_proto::MyNodeInfo {
-                        my_node_num: 0xABCD,
-                        ..Default::default()
-                    },
-                ),
-            ),
+            payload_variant: Some(meshtastic_proto::from_radio::PayloadVariant::MyInfo(
+                meshtastic_proto::MyNodeInfo {
+                    my_node_num: 0xABCD,
+                    ..Default::default()
+                },
+            )),
         };
         mock.inject_read_data(&serial_framing::frame_payload(&my_info.encode_to_vec()));
 
@@ -758,23 +753,21 @@ mod tests {
         // First inject a non-config response (Packet variant)
         let noise = meshtastic_proto::FromRadio {
             id: 0,
-            payload_variant: Some(
-                meshtastic_proto::from_radio::PayloadVariant::Packet(make_mesh_packet(99)),
-            ),
+            payload_variant: Some(meshtastic_proto::from_radio::PayloadVariant::Packet(
+                make_mesh_packet(99),
+            )),
         };
         mock.inject_read_data(&serial_framing::frame_payload(&noise.encode_to_vec()));
 
         // Inject MyNodeInfo
         let my_info = meshtastic_proto::FromRadio {
             id: 0,
-            payload_variant: Some(
-                meshtastic_proto::from_radio::PayloadVariant::MyInfo(
-                    meshtastic_proto::MyNodeInfo {
-                        my_node_num: 0xABCD,
-                        ..Default::default()
-                    },
-                ),
-            ),
+            payload_variant: Some(meshtastic_proto::from_radio::PayloadVariant::MyInfo(
+                meshtastic_proto::MyNodeInfo {
+                    my_node_num: 0xABCD,
+                    ..Default::default()
+                },
+            )),
         };
         mock.inject_read_data(&serial_framing::frame_payload(&my_info.encode_to_vec()));
 
@@ -828,18 +821,24 @@ mod tests {
         });
 
         let first = wait_for_want_config(&mock);
-        inject(&mock, V::MyInfo(meshtastic_proto::MyNodeInfo {
-            my_node_num: 0x1111,
-            ..Default::default()
-        }));
+        inject(
+            &mock,
+            V::MyInfo(meshtastic_proto::MyNodeInfo {
+                my_node_num: 0x1111,
+                ..Default::default()
+            }),
+        );
         inject(&mock, V::Rebooted(true));
         let second = wait_for_want_config(&mock);
         assert_eq!(first, second, "should re-send the same request");
 
-        inject(&mock, V::MyInfo(meshtastic_proto::MyNodeInfo {
-            my_node_num: 0xABCD,
-            ..Default::default()
-        }));
+        inject(
+            &mock,
+            V::MyInfo(meshtastic_proto::MyNodeInfo {
+                my_node_num: 0xABCD,
+                ..Default::default()
+            }),
+        );
         inject(&mock, V::ConfigCompleteId(second));
 
         let info = handle.join().unwrap().expect("handshake should succeed");
@@ -852,8 +851,7 @@ mod tests {
         let mut mock_boxed: Box<dyn serialport::SerialPort> = Box::new(mock);
 
         // Use a very short timeout
-        let result =
-            handshake_with_timeout(&mut *mock_boxed, std::time::Duration::from_secs(1));
+        let result = handshake_with_timeout(&mut *mock_boxed, std::time::Duration::from_secs(1));
         assert!(result.is_err());
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
     }

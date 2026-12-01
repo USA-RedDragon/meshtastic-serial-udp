@@ -76,9 +76,8 @@ fn load_raven_channels_with_override<P: AsRef<Path>, Q: AsRef<Path>>(
     // Apply override if present (mirroring Raven: missing override is silently ignored).
     match std::fs::read_to_string(override_path) {
         Ok(override_content) => {
-            let override_value: serde_json::Value =
-                serde_json::from_str(&override_content)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            let override_value: serde_json::Value = serde_json::from_str(&override_content)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             if override_value.is_object() {
                 deep_merge(&mut config_value, &override_value);
             }
@@ -101,7 +100,9 @@ fn load_raven_channels_with_override<P: AsRef<Path>, Q: AsRef<Path>>(
 
 /// Load and parse raven channels from a single path (no override).
 #[cfg(test)]
-fn load_raven_channels_from<P: AsRef<Path>>(path: P) -> io::Result<Option<Vec<ParsedRavenChannel>>> {
+fn load_raven_channels_from<P: AsRef<Path>>(
+    path: P,
+) -> io::Result<Option<Vec<ParsedRavenChannel>>> {
     load_raven_channels_with_override(path, "/nonexistent-no-override")
 }
 
@@ -245,8 +246,7 @@ mod tests {
 
     #[test]
     fn test_parse_namekey_32_byte_psk() {
-        let parsed =
-            parse_namekey("PMesh DcYgnMhTKG64bXt+n8gLCzK57IpEhRnhYwpL4xowu9Y=").unwrap();
+        let parsed = parse_namekey("PMesh DcYgnMhTKG64bXt+n8gLCzK57IpEhRnhYwpL4xowu9Y=").unwrap();
         assert_eq!(parsed.name, "PMesh");
         assert_eq!(parsed.psk.len(), 32);
     }
@@ -411,7 +411,11 @@ mod tests {
         }];
         // modem_preset=6 (SHORT_FAST) → default name "ShortFast", not "LongFast"
         let result = merge_channels(&device, &raven, 6);
-        assert_eq!(result.channels.len(), 2, "should add LongFast as new channel");
+        assert_eq!(
+            result.channels.len(),
+            2,
+            "should add LongFast as new channel"
+        );
         assert_eq!(result.to_install.len(), 1);
     }
 
@@ -494,11 +498,9 @@ mod tests {
         // Override file doesn't exist — should use base channels only.
         let mut base = NamedTempFile::new().unwrap();
         base.write_all(SAMPLE_RAVEN_CONF.as_bytes()).unwrap();
-        let result = load_raven_channels_with_override(
-            base.path(),
-            "/nonexistent/raven.conf.override",
-        )
-        .unwrap();
+        let result =
+            load_raven_channels_with_override(base.path(), "/nonexistent/raven.conf.override")
+                .unwrap();
         let channels = result.unwrap();
         assert_eq!(channels.len(), 5);
     }
@@ -523,8 +525,7 @@ mod tests {
         )
         .unwrap();
 
-        let result =
-            load_raven_channels_with_override(base.path(), over.path()).unwrap();
+        let result = load_raven_channels_with_override(base.path(), over.path()).unwrap();
         let channels = result.unwrap();
         assert_eq!(channels.len(), 6);
         assert_eq!(channels[5].name, "OK-Wide");
@@ -539,10 +540,13 @@ mod tests {
         let mut over = NamedTempFile::new().unwrap();
         over.write_all(b"{}").unwrap();
 
-        let result =
-            load_raven_channels_with_override(base.path(), over.path()).unwrap();
+        let result = load_raven_channels_with_override(base.path(), over.path()).unwrap();
         let channels = result.unwrap();
-        assert_eq!(channels.len(), 5, "empty override should not change channels");
+        assert_eq!(
+            channels.len(),
+            5,
+            "empty override should not change channels"
+        );
     }
 
     #[test]
@@ -554,8 +558,7 @@ mod tests {
         let mut over = NamedTempFile::new().unwrap();
         over.write_all(b"[]").unwrap();
 
-        let result =
-            load_raven_channels_with_override(base.path(), over.path()).unwrap();
+        let result = load_raven_channels_with_override(base.path(), over.path()).unwrap();
         let channels = result.unwrap();
         assert_eq!(channels.len(), 5, "array override should be ignored");
     }
@@ -568,8 +571,6 @@ mod tests {
         let mut over = NamedTempFile::new().unwrap();
         over.write_all(b"not json").unwrap();
 
-        assert!(
-            load_raven_channels_with_override(base.path(), over.path()).is_err()
-        );
+        assert!(load_raven_channels_with_override(base.path(), over.path()).is_err());
     }
 }

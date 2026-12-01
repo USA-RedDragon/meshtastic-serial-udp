@@ -34,13 +34,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "meshtastic/mqtt.proto",
     ];
 
-    let proto_paths: Vec<PathBuf> = proto_files
-        .iter()
-        .map(|f| proto_root.join(f))
-        .collect();
+    let proto_paths: Vec<PathBuf> = proto_files.iter().map(|f| proto_root.join(f)).collect();
 
-    prost_build::Config::new()
-        .compile_protos(&proto_paths, &[&proto_root])?;
+    prost_build::Config::new().compile_protos(&proto_paths, &[&proto_root])?;
 
     Ok(())
 }

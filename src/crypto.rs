@@ -3,8 +3,7 @@ use aes::{Aes128, Aes256};
 
 /// The well-known default Meshtastic PSK (for 1-byte shorthand value 1).
 const DEFAULT_PSK: [u8; 16] = [
-    0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59, 0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69,
-    0x01,
+    0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59, 0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
 ];
 
 /// A channel's crypto material, derived from the serial handshake.
@@ -144,11 +143,7 @@ pub fn channel_display_name(name: &str, use_preset: bool, modem_preset: i32) -> 
 }
 
 /// Build a `ChannelKey` from a protobuf `Channel` message.
-pub fn channel_key_from_proto(
-    index: u32,
-    name: &str,
-    psk: &[u8],
-) -> ChannelKey {
+pub fn channel_key_from_proto(index: u32, name: &str, psk: &[u8]) -> ChannelKey {
     let key = expand_psk(psk);
     let hash = channel_hash(name, &key);
     ChannelKey {
