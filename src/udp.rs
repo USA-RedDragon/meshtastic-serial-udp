@@ -26,9 +26,9 @@ pub fn setup_multicast_socket(
 }
 
 /// Decode raw UDP bytes as a MeshPacket.
-pub fn decode_packet(data: &[u8]) -> Option<crate::meshtastic_proto::MeshPacket> {
+pub fn decode_packet(data: &[u8]) -> Option<meshtastic_proto::MeshPacket> {
     use prost::Message;
-    match crate::meshtastic_proto::MeshPacket::decode(data) {
+    match meshtastic_proto::MeshPacket::decode(data) {
         Ok(p) => Some(p),
         Err(e) => {
             log::warn!("failed to decode MeshPacket from UDP: {e}");
@@ -51,8 +51,8 @@ mod tests {
     use super::*;
     use prost::Message;
 
-    fn make_mesh_packet(id: u32) -> crate::meshtastic_proto::MeshPacket {
-        crate::meshtastic_proto::MeshPacket {
+    fn make_mesh_packet(id: u32) -> meshtastic_proto::MeshPacket {
+        meshtastic_proto::MeshPacket {
             id,
             from: 0xABCD,
             to: 0xFFFFFFFF,

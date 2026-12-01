@@ -6,7 +6,6 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 
 use crate::crypto::{self, ChannelKey, modem_preset_name};
-use crate::meshtastic_proto;
 
 const RAVEN_CONF_PATH: &str = "/usr/local/raven/raven.conf";
 const RAVEN_CONF_OVERRIDE_PATH: &str = "/usr/local/raven/raven.conf.override";

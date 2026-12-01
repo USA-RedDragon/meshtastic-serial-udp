@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 use prost::Message;
 
 use crate::crypto::{self, ChannelKey};
-use crate::meshtastic_proto::mesh_packet::{PayloadVariant, TransportMechanism};
 use crate::serial::FrameWriteError;
 use crate::serial_framing::FrameReader;
 use crate::udp;
+use meshtastic_proto::mesh_packet::{PayloadVariant, TransportMechanism};
 
 const RECENT_PACKETS_CAPACITY: usize = 1024;
 const SERIAL_READ_TIMEOUT: Duration = Duration::from_millis(500);
@@ -243,10 +243,10 @@ impl Bridge {
                     if heartbeat_nonce == HEARTBEAT_NONCE_NODEINFO_PING {
                         heartbeat_nonce = heartbeat_nonce.wrapping_add(1);
                     }
-                    let hb = crate::meshtastic_proto::ToRadio {
+                    let hb = meshtastic_proto::ToRadio {
                         payload_variant: Some(
-                            crate::meshtastic_proto::to_radio::PayloadVariant::Heartbeat(
-                                crate::meshtastic_proto::Heartbeat {
+                            meshtastic_proto::to_radio::PayloadVariant::Heartbeat(
+                                meshtastic_proto::Heartbeat {
                                     nonce: heartbeat_nonce,
                                 },
                             ),
@@ -356,7 +356,7 @@ impl Bridge {
                     );
                     return None;
                 };
-                let envelope = crate::meshtastic_proto::ServiceEnvelope {
+                let envelope = meshtastic_proto::ServiceEnvelope {
                     packet: Some(packet),
                     channel_id,
                     gateway_id: MQTT_PROXY_GATEWAY_ID.to_string(),
@@ -390,7 +390,7 @@ impl Bridge {
         None
     }
 
-    fn downlink_channel_id(&self, packet: &crate::meshtastic_proto::MeshPacket) -> Option<String> {
+    fn downlink_channel_id(&self, packet: &meshtastic_proto::MeshPacket) -> Option<String> {
         if let Some(ck) = self.channels.iter().find(|c| c.hash == packet.channel) {
             return Some(ck.name.clone());
         }
@@ -402,7 +402,7 @@ impl Bridge {
 
     /// Encrypt a decoded packet: convert payload_variant from Decoded to Encrypted,
     /// and replace the channel index with the channel hash.
-    fn encrypt_packet(&self, packet: &mut crate::meshtastic_proto::MeshPacket) {
+    fn encrypt_packet(&self, packet: &mut meshtastic_proto::MeshPacket) {
         let decoded_bytes = match &packet.payload_variant {
             Some(PayloadVariant::Decoded(data)) => data.encode_to_vec(),
             _ => return, // already encrypted or empty — pass through
@@ -433,7 +433,7 @@ impl Bridge {
 
     /// Decrypt an encrypted packet: convert payload_variant from Encrypted to Decoded,
     /// and replace the channel hash with the local channel index.
-    fn decrypt_packet(&self, packet: &mut crate::meshtastic_proto::MeshPacket) -> bool {
+    fn decrypt_packet(&self, packet: &mut meshtastic_proto::MeshPacket) -> bool {
         let ciphertext = match &packet.payload_variant {
             Some(PayloadVariant::Encrypted(data)) => data.clone(),
             _ => return true,
@@ -453,9 +453,9 @@ impl Bridge {
             let plaintext = crypto::decrypt_aes_ctr(&ck.key, packet.from, packet.id, &ciphertext);
 
             // Try to decode as a Data message to verify decryption succeeded
-            if crate::meshtastic_proto::Data::decode(plaintext.as_slice()).is_ok() {
+            if meshtastic_proto::Data::decode(plaintext.as_slice()).is_ok() {
                 packet.payload_variant = Some(PayloadVariant::Decoded(
-                    crate::meshtastic_proto::Data::decode(plaintext.as_slice()).unwrap(),
+                    meshtastic_proto::Data::decode(plaintext.as_slice()).unwrap(),
                 ));
                 packet.channel = ck.index;
                 log::debug!(
@@ -474,7 +474,6 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meshtastic_proto;
     use crate::serial_framing;
     use crate::test_util::MockSerialPort;
     use serialport::SerialPort as _;

@@ -9,11 +9,6 @@ mod udp;
 #[cfg(test)]
 pub(crate) mod test_util;
 
-mod meshtastic_proto {
-    #![allow(dead_code)]
-    include!(concat!(env!("OUT_DIR"), "/meshtastic.rs"));
-}
-
 use std::net::{Ipv4Addr, UdpSocket};
 use std::process;
 use std::time::Duration;

@@ -3,7 +3,6 @@ use std::io;
 use prost::Message;
 
 use crate::crypto::ChannelKey;
-use crate::meshtastic_proto;
 use crate::serial_framing::{self, FrameReader};
 
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);

@@ -203,7 +203,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meshtastic_proto;
     use crate::serial_framing::{self, FrameReader};
     use crate::test_util::MockSerialPort;
     use prost::Message;
