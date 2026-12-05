@@ -78,7 +78,7 @@ jobs:
       - name: Generate app token
         id: app-token
         if: always() && vars.AUTO_COMMIT_APP_ID != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AUTO_COMMIT_APP_ID }}
           private-key: ${{ secrets.AUTO_COMMIT_APP_KEY }}
@@ -92,7 +92,7 @@ jobs:
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
       - name: Report coverage
         if: always()
-        uses: USA-RedDragon/reusable-actions/coverage@c5ee15922a0ff4229b0f06a8d0551541b5cabfdc # v2.0.34
+        uses: USA-RedDragon/reusable-actions/coverage@ff5d8c9d1d9fda2d1ca4cb4325987a429db9a85a # v2.0.39
         with:
           file: lcov.info
           if-no-file: warn
