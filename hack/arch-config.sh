@@ -21,7 +21,7 @@ ARCH_LIST
 }
 
 # renovate: datasource=docker depName=ghcr.io/USA-RedDragon/rust-cross
-RUST_VERSION=1.98.1
+RUST_VERSION=1.100.1
 IMAGE_NAME="ghcr.io/usa-reddragon/rust-cross:${RUST_VERSION}"
 
 # apk-tools 3 image used to build APK packages for AREDN 4.26 and later.
